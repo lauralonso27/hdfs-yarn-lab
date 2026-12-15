@@ -12,3 +12,5 @@ Autora: Laura Alonso Borbolla
 ## Parar
 
     docker compose down
+
+Fecha de entrega: 15/12/2026
