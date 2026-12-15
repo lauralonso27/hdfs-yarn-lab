@@ -1,0 +1,116 @@
+services:
+  namenode:
+    image: apache/hadoop:3.4.1
+    container_name: namenode
+    hostname: namenode
+    user: "0:0"
+    command: >
+      bash -c "
+      if [ ! -d /hadoop/dfs/name/current ]; then
+        hdfs namenode -format -force -nonInteractive;
+      fi &&
+      hdfs namenode
+      "
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    volumes:
+      - ./conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./data/namenode:/hadoop/dfs/name
+    restart: unless-stopped
+
+  datanode1:
+    image: apache/hadoop:3.4.1
+    container_name: datanode1
+    hostname: datanode1
+    user: "0:0"
+    command: hdfs datanode
+    depends_on:
+      - namenode
+    ports:
+      - "9864:9864"
+    volumes:
+      - ./conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./data/datanode1:/hadoop/dfs/data
+    restart: unless-stopped
+
+  datanode2:
+    image: apache/hadoop:3.4.1
+    container_name: datanode2
+    hostname: datanode2
+    user: "0:0"
+    command: hdfs datanode
+    depends_on:
+      - namenode
+    ports:
+      - "9865:9864"
+    volumes:
+      - ./conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./data/datanode2:/hadoop/dfs/data
+    restart: unless-stopped
+
+  datanode3:
+    image: apache/hadoop:3.4.1
+    container_name: datanode3
+    hostname: datanode3
+    user: "0:0"
+    command: hdfs datanode
+    depends_on:
+      - namenode
+    ports:
+      - "9866:9864"
+    volumes:
+      - ./conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./data/datanode3:/hadoop/dfs/data
+    restart: unless-stopped
+
+  resourcemanager:
+    image: apache/hadoop:3.4.1
+    container_name: resourcemanager
+    hostname: resourcemanager
+    user: "0:0"
+    command: yarn resourcemanager
+    depends_on:
+      - namenode
+    ports:
+      - "8088:8088"      # interfaz web de YARN
+    volumes:
+      - ./conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./conf/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml:ro
+      - ./conf/mapred-site.xml:/opt/hadoop/etc/hadoop/mapred-site.xml:ro
+    restart: unless-stopped
+
+  nodemanager:
+    image: apache/hadoop:3.4.1
+    user: "0:0"
+    command: yarn nodemanager
+    depends_on:
+      - resourcemanager
+    volumes:
+      - ./conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./conf/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml:ro
+    restart: unless-stopped
+
+  historyserver:
+    image: apache/hadoop:3.4.1
+    container_name: historyserver
+    hostname: historyserver
+    user: "0:0"
+    command: mapred historyserver
+    depends_on:
+      - namenode
+      - resourcemanager
+    ports:
+      - "19888:19888"    # interfaz web del JobHistoryServer
+    volumes:
+      - ./conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./conf/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml:ro
+      - ./conf/mapred-site.xml:/opt/hadoop/etc/hadoop/mapred-site.xml:ro
+    restart: unless-stopped

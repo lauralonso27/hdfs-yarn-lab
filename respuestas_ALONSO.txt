@@ -1,0 +1,68 @@
+--PREGUNTA 1
+El clúster tiene 1 nodo activo con 2 GB de memoria y 8 vCores. La memoria se configura en yarn-site.xml (yarn.nodemanager.resource.memory-mb = 2048) y los 8 vCores son el valor por defecto 
+de yarn.nodemanager.resource.cpu-vcores.
+
+--PREGUNTA 2 
+Un vCore es una unidad lógica de CPU y un MB es memoria RAM real reservada para un contenedor. Pongo 2048 y no 65536 porque YARN se cree el valor que le doy, y esa RAM también la necesitan el sistema, Docker 
+y el resto de contenedores.
+
+--PREGUNTA 3 
+El trabajo pi 1000 2000 lanza 1000 tareas map y 1 tarea reduce. Cada map genera 2000 puntos aleatorios y cuenta cuántos caen dentro de un círculo; el reduce suma los resultados de todos los maps y calcula una aproximación
+de pi (pi ≈ 4 × puntos dentro / puntos totales).
+
+-- PREGUNTA 4
+El map separa cada línea en palabras y emite (palabra, 1); el reduce suma los 1 de cada palabra. Al repetir con la misma salida da FileAlreadyExistsException.
+Top 10: que 10351, de 8947, y 8042, la 4941, a 4725, en 3883, el 3726, no 2786, se 2382, los 2122.
+
+-- PREGUNTA 5
+Contadores: 2186 líneas, 187018 pares, 22938 palabras distintas, 1 map y 1 reduce. El tiempo de CPU suma el de todas las tareas, que se ejecutan en paralelo en varios contenedores, por eso puede superar el tiempo real.
+
+--PREGUNTA 6
+Con 1 reducer la salida es un único fichero part-r-00000 con todas las palabras. Con 5 reducers salen 5 ficheros y las palabras se reparten entre ellos según su hash; cada palabra va siempre a un solo fichero.
+
+Para el ejemplo creé un fichero con 8 palabras distintas ("uno dos tres cuatro cinco seis siete ocho") y lancé wordcount con 20 reducers. Se crearon los 20 ficheros part-r-, pero solo 6 tienen datos (00007, 00009,
+00015, 00016, 00017 y 00019) y los otros 14 están vacíos (0 bytes). Además, dos ficheros tienen dos palabras (00007 con 15 bytes y 00017 con 14), porque el reparto depende de hash(palabra) % 20 y varias palabras
+pueden caer en el mismo reducer.
+
+-- PREGUNTA 7
+Con 3 nodos de 2048 MB, YARN ofrece 3 × 2048 = 6144 MB.
+
+Configuración                          | Valor | Qué decide realmente
+---------------------------------------|-------|------------------------------------------
+yarn.nodemanager.resource.memory-mb    | 2048  | Memoria total que cada nodo ofrece a YARN
+yarn.scheduler.minimum-allocation-mb   | 512   | Tamaño mínimo de un contenedor
+yarn.scheduler.maximum-allocation-mb   | 2048  | Tamaño máximo de un solo contenedor
+mapreduce.map.memory.mb                | 512   | Memoria que pide cada tarea map
+
+Para comprobarlo, modifiqué en yarn-site.xml el valor de yarn.nodemanager.resource.memory-mb de 2048 a 3072 y reinicié el ResourceManager y el NodeManager para que leyeran la nueva configuración.
+Al volver a la web de YARN, la memoria total del clúster ("Total Resources") había pasado de 2 GB a 3 GB, lo que confirma que esa propiedad fija la memoria que cada nodo pone a disposición de YARN. Después dejé el valor
+otra vez en 2048 y volví a reiniciar los servicios.
+
+-- PREGUNTA 8
+Al lanzar pi con maps de 3072 MB, la aplicación se quedó en ACCEPTED sin ejecutar ninguna tarea y tuve que matarla con "yarn application -kill".
+
+Para que cupiera, yarn.scheduler.maximum-allocation-mb tendría que valer al menos 3072. Subir solo yarn.nodemanager.resource.memory-mb a 4096 no lo arregla, porque el planificador seguiría rechazando 
+contenedores de más de 2048 MB.
+
+La diferencia es que el límite del nodo indica la memoria total que tiene cada nodo para todos sus contenedores, mientras que el límite del planificador indica el tamaño máximo de un solo contenedor. Hacen falta las
+dos cosas: un máximo de 3072 o más y un nodo con memoria suficiente.
+
+-- PREGUNTA 9
+Sí, el trabajo sobrevivió. Con 3 NodeManagers lancé un pi y maté uno de los nodos con docker kill mientras se ejecutaba. El trabajo terminó SUCCEEDED, con 3 maps fallidos, 1 map y 1 reduce matados, que eran las 
+tareas del nodo caído y se volvieron a ejecutar en los otros nodos.
+
+El ResourceManager se da cuenta de que el nodo ha caído porque deja de recibir sus heartbeats (tarda hasta 10 minutos en marcarlo como LOST), y el ApplicationMaster del trabajo es quien vuelve a programar
+las tareas perdidas en los nodos vivos.
+
+Si se mata el único NodeManager, el trabajo se queda parado porque no hay ningún nodo donde ejecutar las tareas.
+
+En la práctica anterior, al caer un DataNode no se perdían datos gracias a las réplicas; aquí lo que se recupera es el cálculo, repitiendo las tareas en otros nodos.
+
+--PREGUNTA 10
+Los logs de los trabajos terminados se guardan en HDFS porque los contenedores del NodeManager son temporales: se pueden parar, borrar o escalar en cualquier momento. En HDFS quedan centralizados y replicados,
+y se pueden consultar con "yarn logs" o desde el JobHistoryServer aunque el nodo que ejecutó el trabajo ya no exista. Lo comprobé viendo que el historial de los trabajos está en /mr-history y los logs de los
+contenedores en /tmp/logs.
+
+Lo provoca la propiedad yarn.log-aggregation-enable = true de yarn-site.xml, y con yarn.log-aggregation.retain-seconds = 604800 se conservan durante 7 días.
+
+Sin agregación, los logs se quedarían solo en el disco del contenedor del NodeManager. Si ese contenedor se borrara con docker compose rm, los logs se perderían para siempre y no se podría saber qué pasó en el trabajo.

@@ -1,0 +1,7 @@
+# Datos del clúster: se regeneran al arrancar, no se versionan
+data/
+# Ficheros de entorno, propios de cada equipo
+*.env
+# Ficheros temporales y copias sueltas
+*.swp
+*~
