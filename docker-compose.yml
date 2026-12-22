@@ -114,3 +114,91 @@ services:
       - ./conf/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml:ro
       - ./conf/mapred-site.xml:/opt/hadoop/etc/hadoop/mapred-site.xml:ro
     restart: unless-stopped
+
+  hive-metastore-db:
+    image: postgres:16
+    container_name: hive-metastore-db
+    hostname: hive-metastore-db
+    user: "0:0"
+    environment:
+      POSTGRES_DB: hive
+      POSTGRES_USER: hive
+      POSTGRES_PASSWORD: hive
+    volumes:
+      - ./data/hive-metastore-db:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hive -d hive"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  hive-metastore:
+    image: apache/hive:4.0.1
+    container_name: hive-metastore
+    hostname: hive-metastore
+    user: "0:0"
+    depends_on:
+      hive-metastore-db:
+        condition: service_healthy
+      namenode:
+        condition: service_started
+      hadoop-libs:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_NAME: metastore
+      DB_DRIVER: postgres
+    ports:
+      - "9083:9083"
+    volumes:
+      - ./conf/hive-site.xml:/opt/hive/conf/hive-site.xml:ro
+      - ./conf/hive-log4j2.properties:/opt/hive/conf/hive-log4j2.properties:ro
+      - hadoop-cluster:/opt/hadoop
+      - ./jars/postgresql.jar:/opt/hive/auxlib/postgresql.jar:ro
+    restart: unless-stopped
+
+  hive-server2:
+    image: apache/hive:4.0.1
+    container_name: hive-server2
+    hostname: hive-server2
+    user: "0:0"
+    depends_on:
+      hive-metastore:
+        condition: service_started
+      resourcemanager:
+        condition: service_started
+      hadoop-libs:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_NAME: hiveserver2
+      IS_RESUME: "true"
+      HIVESERVER2_PID_DIR: /var/run/hive
+    tmpfs:
+      - /var/run/hive
+    ports:
+      - "10000:10000"
+      - "10002:10002"
+    volumes:
+      - hadoop-cluster:/opt/hadoop
+      - ./conf/hive-site.xml:/opt/hive/conf/hive-site.xml:ro
+      - ./conf/hive-log4j2.properties:/opt/hive/conf/hive-log4j2.properties:ro
+      - ./jars/postgresql.jar:/opt/hive/auxlib/postgresql.jar:ro
+      - ./sql:/sql:ro
+    restart: unless-stopped
+
+  hadoop-libs:
+    image: apache/hadoop:3.4.1
+    container_name: hadoop-libs
+    user: "0:0"
+    restart: "no"
+    entrypoint:
+      - sh
+      - -c
+      - "rm -rf /vol/* && cp -a /opt/hadoop/. /vol/ && cp -f /conf/core-site.xml /conf/hdfs-site.xml /conf/mapred-site.xml /conf/yarn-site.xml /vol/etc/hadoop/ && /opt/hadoop/bin/hadoop version | head -1 && grep -A1 fs.defaultFS /vol/etc/hadoop/core-site.xml && echo 'Hadoop del cluster + config del lab listos en el volumen hadoop-cluster'"
+    volumes:
+      - hadoop-cluster:/vol
+      - ./conf:/conf:ro
+volumes:
+  hadoop-cluster:
